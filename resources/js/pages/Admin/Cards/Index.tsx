@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { PencilIcon, PlusIcon, SearchIcon, TrashIcon, XIcon } from '../../../components/AdminIcons';
 import { Pagination } from '../../../components/Pagination';
 import { AdminLayout } from '../../../layouts/AdminLayout';
@@ -43,8 +43,27 @@ export default function Index({ cards, partsOfSpeech, topics, filters }: Props) 
     const [modalOpen, setModalOpen] = useState(false);
     const [editingCard, setEditingCard] = useState<VocabCard | null>(null);
 
-    const topicGroups = groupTopicsBySection(topics);
-    const topicById = new Map(topics.map((item) => [item.id, item]));
+    const [deletingId, setDeletingId] = useState<number | null>(null);
+
+    const topicGroups = useMemo(() => groupTopicsBySection(topics), [topics]);
+    const topicById = useMemo(() => new Map(topics.map((item) => [item.id, item])), [topics]);
+
+    useEffect(() => {
+        setSearch(filters.search ?? '');
+        setPos(filters.part_of_speech ?? '');
+        setTopic(filters.topic ?? '');
+    }, [filters.search, filters.part_of_speech, filters.topic]);
+
+    useEffect(() => {
+        if (!modalOpen) return;
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === 'Escape') {
+                setModalOpen(false);
+            }
+        }
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [modalOpen]);
 
     const form = useForm({
         english_term: '',
@@ -123,10 +142,14 @@ export default function Index({ cards, partsOfSpeech, topics, filters }: Props) 
     }
 
     function handleDelete(card: VocabCard) {
-        if (!window.confirm(`Hapus kosakata "${card.english_term}"?`)) {
+        if (deletingId !== null || !window.confirm(`Hapus kosakata "${card.english_term}"?`)) {
             return;
         }
-        router.delete(`/admin/cards/${card.id}`, { preserveScroll: true });
+        setDeletingId(card.id);
+        router.delete(`/admin/cards/${card.id}`, {
+            preserveScroll: true,
+            onFinish: () => setDeletingId(null),
+        });
     }
 
     const previewMeta = PART_OF_SPEECH_META[form.data.part_of_speech] ?? PART_OF_SPEECH_META.verb;
@@ -315,12 +338,15 @@ export default function Index({ cards, partsOfSpeech, topics, filters }: Props) 
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            disabled={deletingId === card.id}
                                                             onClick={() => handleDelete(card)}
                                                             title="Hapus Kosakata"
-                                                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                                                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                                                         >
                                                             <TrashIcon className="h-3.5 w-3.5" />
-                                                            <span>Hapus</span>
+                                                            <span>
+                                                                {deletingId === card.id ? 'Menghapus...' : 'Hapus'}
+                                                            </span>
                                                         </button>
                                                     </div>
                                                 </td>
@@ -337,11 +363,19 @@ export default function Index({ cards, partsOfSpeech, topics, filters }: Props) 
 
                 {/* Create / Edit Modal */}
                 {modalOpen && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="card-modal-title"
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                    >
                         <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0F172A]">
                             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                                 <div>
-                                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                    <h2
+                                        id="card-modal-title"
+                                        className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white"
+                                    >
                                         {editingCard ? 'Edit Kosakata' : 'Tambah Kosakata Baru'}
                                     </h2>
                                     <p className="text-xs text-slate-500 dark:text-slate-400">

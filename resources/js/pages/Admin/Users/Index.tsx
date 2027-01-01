@@ -1,5 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { FlameIcon, SearchIcon, XIcon } from '../../../components/AdminIcons';
 import { Pagination } from '../../../components/Pagination';
 import { AdminLayout } from '../../../layouts/AdminLayout';
@@ -16,6 +16,10 @@ export default function Index({ users, filters }: Props) {
     const [search, setSearch] = useState(filters.search ?? '');
     const page = usePage<{ auth?: SharedAuthProps }>();
     const currentUser = page.props.auth?.user;
+
+    useEffect(() => {
+        setSearch(filters.search ?? '');
+    }, [filters.search]);
 
     function applySearch(nextSearch: string) {
         router.get('/admin/users', { search: nextSearch.trim() || undefined }, { preserveState: true, replace: true });

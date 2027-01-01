@@ -25,11 +25,12 @@ export function Pagination({ links, from, to, total }: Props) {
             <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination">
                 {links.map((link, index) => {
                     const label = link.label.replace('&laquo; Previous', '←').replace('Next &raquo;', '→');
+                    const itemKey = `${link.label}-${index}`;
 
                     if (!link.url) {
                         return (
                             <span
-                                key={index}
+                                key={itemKey}
                                 className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2.5 text-xs font-semibold text-slate-300 dark:text-slate-600"
                             >
                                 {label}
@@ -39,7 +40,7 @@ export function Pagination({ links, from, to, total }: Props) {
 
                     return (
                         <Link
-                            key={index}
+                            key={itemKey}
                             href={link.url}
                             preserveScroll
                             className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2.5 text-xs font-bold transition ${
