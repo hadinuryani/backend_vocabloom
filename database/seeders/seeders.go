@@ -93,42 +93,6 @@ func database(ctx context.Context) error {
 		return err
 	}
 
-	communityLearners := []struct {
-		name   string
-		email  string
-		points int
-		streak int
-	}{
-		{name: "Siti Rahma", email: "siti.rahma@vocabloom.app", points: 420, streak: 12},
-		{name: "Budi Santoso", email: "budi.santoso@vocabloom.app", points: 310, streak: 8},
-		{name: "Citra Dewi", email: "citra.dewi@vocabloom.app", points: 240, streak: 6},
-		{name: "Rizky Pratama", email: "rizky.pratama@vocabloom.app", points: 160, streak: 5},
-		{name: "Nadia Putri", email: "nadia.putri@vocabloom.app", points: 90, streak: 3},
-	}
-	for _, peer := range communityLearners {
-		_, peerErr := model.Query[models.User]().WhereEq("email", peer.email).First(ctx)
-		if db.IsNotFound(peerErr) {
-			peerUser := models.User{
-				Name:             peer.name,
-				Email:            peer.email,
-				EmailVerifiedAt:  &now,
-				Password:         pw,
-				StudyDirection:   models.DirectionMixed,
-				DailyNewLimit:    10,
-				DailyReviewLimit: 50,
-				CurrentStreak:    peer.streak,
-				LongestStreak:    peer.streak,
-				QuizPoints:       peer.points,
-				LastStudiedAt:    &yesterday,
-			}
-			if err := model.Create(ctx, &peerUser); err != nil {
-				return err
-			}
-		} else if peerErr != nil {
-			return peerErr
-		}
-	}
-
 	var entries []seedCard
 	if err := json.Unmarshal(vocab2000JSON, &entries); err != nil {
 		return fmt.Errorf("decode embedded vocab_2000.json: %w", err)

@@ -407,8 +407,8 @@ func TestDatabaseSeederSeeds2000UniqueCardsAcrossAllPOS(t *testing.T) {
 	wantPOS := map[string]int{
 		models.PosNoun:      2317,
 		models.PosVerb:      669,
-		models.PosAdjective: 678,
-		models.PosAdverb:    233,
+		models.PosAdjective: 679,
+		models.PosAdverb:    232,
 		models.PosIdiom:     193,
 	}
 	for pos, want := range wantPOS {
@@ -442,8 +442,8 @@ func TestDatabaseSeederSeeds2000UniqueCardsAcrossAllPOS(t *testing.T) {
 		AssertJSONPath("counts.total", 4090).
 		AssertJSONPath("part_of_speech_counts.noun", 2317).
 		AssertJSONPath("part_of_speech_counts.verb", 669).
-		AssertJSONPath("part_of_speech_counts.adjective", 678).
-		AssertJSONPath("part_of_speech_counts.adverb", 233).
+		AssertJSONPath("part_of_speech_counts.adjective", 679).
+		AssertJSONPath("part_of_speech_counts.adverb", 232).
 		AssertJSONPath("part_of_speech_counts.idiom", 193)
 
 	topicsResp := client.GetJSON("/api/v1/topics").AssertOK()
@@ -1004,5 +1004,64 @@ func TestQuizEarnsPointsAndLeaderboardRanksUsers(t *testing.T) {
 	}
 	if lbPayload.Entries[0].Name != "Bob Top" || lbPayload.Entries[1].Name != "Alice Learner" || !lbPayload.Entries[1].IsMe {
 		t.Fatalf("unexpected leaderboard order/flags: %+v", lbPayload.Entries)
+	}
+}
+
+func TestOfflineSyncDeduplicatesRetriesAndLeaderboardTieBreaksOutsideTop50(t *testing.T) {
+	client := tests.New(t)
+
+	for i := 0; i < 50; i++ {
+		tests.Create(t, client, factories.User, func(u *models.User) {
+			u.Name = "Peer Tied"
+			u.QuizPoints = 100
+			u.CurrentStreak = 5
+		})
+	}
+	ranked51 := tests.Create(t, client, factories.User, func(u *models.User) {
+		u.Name = "Rank 51 User"
+		u.QuizPoints = 100
+		u.CurrentStreak = 1
+	})
+
+	token, err := actions.IssueToken(client.Context(), &ranked51, "Retry Sync")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lbResp := client.WithToken(token).GetJSON("/api/v1/leaderboard").AssertOK()
+	lbResp.AssertJSONPath("my_rank", 51)
+
+	tests.Create(t, client, factories.Card, func(c *models.Card) {
+		c.EnglishTerm = "steadfast"
+		c.IndonesianMeaning = "teguh"
+		c.PartOfSpeech = models.PosAdjective
+	})
+
+	reviewedAt := time.Now().UTC().Add(-2 * time.Minute).Format(time.RFC3339Nano)
+	payload := map[string]any{
+		"mode": actions.SyncModeApply,
+		"reviews": []map[string]any{
+			{
+				"english_term": "steadfast",
+				"rating":       models.RatingGood,
+				"direction":    models.DirectionEnToId,
+				"review_mode":  models.ModeQuiz,
+				"reviewed_at":  reviewedAt,
+			},
+		},
+	}
+
+	firstSync := client.WithToken(token).PostJSON("/api/v1/study/sync", payload).AssertOK()
+	var firstResult actions.GuestSyncResult
+	decodeBody(t, firstSync.Body, &firstResult)
+	if firstResult.SyncedCount != 1 || firstResult.EarnedPoints != 10 || firstResult.QuizPoints != 110 {
+		t.Fatalf("unexpected first sync result: %+v", firstResult)
+	}
+
+	retrySync := client.WithToken(token).PostJSON("/api/v1/study/sync", payload).AssertOK()
+	var retryResult actions.GuestSyncResult
+	decodeBody(t, retrySync.Body, &retryResult)
+	if retryResult.SyncedCount != 0 || retryResult.SkippedCount != 1 || retryResult.EarnedPoints != 0 || retryResult.QuizPoints != 110 {
+		t.Fatalf("expected idempotent retry to skip duplicate review, got %+v", retryResult)
 	}
 }

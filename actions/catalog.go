@@ -179,7 +179,7 @@ func loadQuizDistractorPools(ctx context.Context, posFilter string) (map[string]
 	}
 
 	var generalPool []quizCandidate
-	if posFilter != "" || len(candidates) < 4 {
+	if len(candidates) < 12 {
 		if err := db.Table("cards").
 			Select("id", "english_term", "indonesian_meaning", "part_of_speech").
 			InRandomOrder().

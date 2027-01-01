@@ -66,7 +66,14 @@ func Index(r *web.Request) *web.Response {
 		if myRank == 0 && !currentUser.IsAdmin {
 			ahead, countErr := model.Query[models.User]().
 				WhereEq("is_admin", false).
-				WhereGt("quiz_points", currentUser.QuizPoints).
+				WhereRaw(
+					"(quiz_points > ? OR (quiz_points = ? AND (current_streak > ? OR (current_streak = ? AND id < ?))))",
+					currentUser.QuizPoints,
+					currentUser.QuizPoints,
+					currentUser.CurrentStreak,
+					currentUser.CurrentStreak,
+					currentUser.ID,
+				).
 				Count(r)
 			if countErr != nil {
 				return web.Fail(countErr)

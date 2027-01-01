@@ -629,7 +629,7 @@ func SyncBatchReviews(ctx context.Context, user *models.User, inputs []GuestSync
 			return fmt.Errorf("lock user for guest sync: %w", err)
 		}
 
-		cardByTerm, progByCard, existedBefore, err := loadSyncMaps(txCtx, lockedUser.ID, ordered)
+		cardByTerm, progByCard, existedBefore, seenReviews, err := loadSyncMaps(txCtx, lockedUser.ID, ordered)
 		if err != nil {
 			return err
 		}
@@ -656,7 +656,18 @@ func SyncBatchReviews(ctx context.Context, user *models.User, inputs []GuestSync
 			}
 
 			stepTime, hasTime := clampedSyncTime(item.ReviewedAt, now)
-			if !hasTime {
+			modeName := item.ReviewMode
+			if modeName == "" {
+				modeName = models.ModeFlip
+			}
+			if hasTime {
+				stepKey := syncReviewKey(card.ID, modeName, stepTime)
+				if seenReviews[stepKey] {
+					skippedCount++
+					continue
+				}
+				seenReviews[stepKey] = true
+			} else {
 				stepTime = now
 			}
 
@@ -725,11 +736,15 @@ func sortSyncItems(inputs []GuestSyncItem, now time.Time) []GuestSyncItem {
 	return ordered
 }
 
+func syncReviewKey(cardID int64, reviewMode string, reviewedAt time.Time) string {
+	return fmt.Sprintf("%d:%s:%d", cardID, reviewMode, reviewedAt.UTC().UnixMicro())
+}
+
 func loadSyncMaps(
 	txCtx context.Context,
 	userID int64,
 	ordered []GuestSyncItem,
-) (map[string]models.Card, map[int64]models.UserCardProgress, map[int64]bool, error) {
+) (map[string]models.Card, map[int64]models.UserCardProgress, map[int64]bool, map[string]bool, error) {
 	seenTerms := make(map[string]struct{}, len(ordered))
 	terms := make([]string, 0, len(ordered))
 	for _, item := range ordered {
@@ -752,7 +767,7 @@ func loadSyncMaps(
 			db.In(terms),
 		)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("lookup cards for guest sync: %w", err)
+			return nil, nil, nil, nil, fmt.Errorf("lookup cards for guest sync: %w", err)
 		}
 		for _, card := range cards {
 			cardByTerm[strings.ToLower(strings.TrimSpace(card.EnglishTerm))] = card
@@ -762,6 +777,7 @@ func loadSyncMaps(
 
 	progByCard := make(map[int64]models.UserCardProgress, len(matchedIDs))
 	existedBefore := make(map[int64]bool, len(matchedIDs))
+	seenReviews := make(map[string]bool, len(ordered))
 	if len(matchedIDs) > 0 {
 		existingRows, err := model.Query[models.UserCardProgress]().
 			WhereEq("user_id", userID).
@@ -769,15 +785,32 @@ func loadSyncMaps(
 			LockForUpdate().
 			Get(txCtx)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("load existing progress for guest sync: %w", err)
+			return nil, nil, nil, nil, fmt.Errorf("load existing progress for guest sync: %w", err)
 		}
 		for _, p := range existingRows {
 			progByCard[p.CardID] = p
 			existedBefore[p.CardID] = true
 		}
+
+		type existingLogRow struct {
+			CardID     int64     `db:"card_id"`
+			ReviewMode string    `db:"review_mode"`
+			ReviewedAt time.Time `db:"reviewed_at"`
+		}
+		var existingLogs []existingLogRow
+		if err := db.Table("review_logs").
+			Select("card_id", "review_mode", "reviewed_at").
+			WhereEq("user_id", userID).
+			WhereIn("card_id", matchedIDs).
+			GetInto(txCtx, &existingLogs); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("load existing review logs for guest sync: %w", err)
+		}
+		for _, log := range existingLogs {
+			seenReviews[syncReviewKey(log.CardID, log.ReviewMode, log.ReviewedAt)] = true
+		}
 	}
 
-	return cardByTerm, progByCard, existedBefore, nil
+	return cardByTerm, progByCard, existedBefore, seenReviews, nil
 }
 
 func EnrichCardsWithProgress(ctx context.Context, userID int64, cards []models.Card) ([]CardWithProgress, error) {
